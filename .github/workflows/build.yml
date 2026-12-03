@@ -22,7 +22,7 @@ jobs:
       - name: Install NDK and CMake
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "cmake;3.22.1" "ndk;21.4.7075529" "ndk;23.2.8568313" || true
+          sdkmanager "cmake;3.22.1" "ndk;27.2.12479018" || true
 
       - name: Set Telegram API keys
         run: |
@@ -65,9 +65,14 @@ jobs:
           find . -name 'build.gradle' -not -path '*/build/*' | while read f; do
             sed -i -E "s/(applicationId[ =]+)[\"'][^\"']*[\"']/\1\"${PKG}\"/" "$f"
           done
-          # google-services.json должен совпадать с новым именем пакета
+          # Реальный applicationId задаётся через APP_PACKAGE в gradle.properties
+          find . -name gradle.properties -not -path '*/build/*' | while read f; do
+            sed -i -E "s/^APP_PACKAGE[ ]*=.*/APP_PACKAGE=${PKG}/" "$f"
+          done
+          grep -rn "^APP_PACKAGE" --include=gradle.properties . || true
+          # google-services.json должен совпадать с applicationId debug-сборки (пакет + суффикс .beta)
           find . -name 'google-services.json' -not -path '*/build/*' | while read f; do
-            sed -i -E "s/\"package_name\": *\"[^\"]*\"/\"package_name\": \"${PKG}\"/g" "$f"
+            sed -i -E "s/\"package_name\": *\"[^\"]*\"/\"package_name\": \"${PKG}.beta\"/g" "$f"
           done
           # Имена разрешений в манифестах, чтобы не конфликтовать с настоящим Telegram
           find . -name 'AndroidManifest.xml' -not -path '*/build/*' | while read f; do
