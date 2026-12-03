@@ -108,6 +108,7 @@ jobs:
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: /home/runner/.ccache
 
       - name: Save ccache
         if: always()
@@ -116,7 +117,15 @@ jobs:
           path: ~/.ccache
           key: ccache-${{ github.run_id }}
 
+      - name: Find APK files
+        if: always()
+        run: |
+          find . -name '*.apk' -not -path './.git/*' -exec ls -lh {} \; || true
+          ls -R TMessagesProj_App/build/outputs 2>/dev/null | head -n 40 || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: "**/build/outputs/apk/**/*.apk"
+          path: |
+            **/*.apk
+          if-no-files-found: warn
