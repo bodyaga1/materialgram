@@ -100,11 +100,16 @@ jobs:
           done
           grep -rn "abiFilters" --include=build.gradle . | head -n 10 || true
 
+      - name: Remove testOnly flag from manifests
+        run: |
+          grep -rn "testOnly" --include='AndroidManifest*.xml' . | grep -v '/build/' || true
+          find . -name 'AndroidManifest*.xml' -not -path '*/build/*' -exec sed -i 's/ android:testOnly="true"//g' {} +
+
       - name: Build debug APK
         run: |
           chmod +x gradlew
           ccache --set-config=max_size=2G
-          ./gradlew :TMessagesProj_App:assembleAfatDebug --build-cache --parallel -x lint -Pandroid.injected.build.abi=arm64-v8a
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --build-cache --parallel -x lint -Pandroid.injected.testOnly=false
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
@@ -122,6 +127,15 @@ jobs:
         run: |
           find . -name '*.apk' -not -path './.git/*' -exec ls -lh {} \; || true
           ls -R TMessagesProj_App/build/outputs 2>/dev/null | head -n 40 || true
+
+      - name: Check testOnly in APK
+        if: always()
+        run: |
+          AAPT2=$(ls -d $ANDROID_HOME/build-tools/*/aapt2 | tail -n 1)
+          for a in $(find . -name '*.apk' -not -path './.git/*'); do
+            echo "== $a"
+            $AAPT2 dump xmltree "$a" --file AndroidManifest.xml | grep -i testOnly || echo "no testOnly"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
