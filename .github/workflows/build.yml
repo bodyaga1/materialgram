@@ -1,0 +1,39 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install NDK and CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "cmake;3.22.1" "ndk;21.4.7075529" "ndk;23.2.8568313" || true
+
+      - name: Set Telegram API keys
+        run: |
+          F=$(find . -name BuildVars.java | head -n 1)
+          sed -i "s/APP_ID = [0-9]*;/APP_ID = ${{ secrets.TG_API_ID }};/" "$F"
+          sed -i "s/APP_HASH = \"[^\"]*\";/APP_HASH = \"${{ secrets.TG_API_HASH }}\";/" "$F"
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :TMessagesProj_App:assembleAfatDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: "**/build/outputs/apk/**/*.apk"
