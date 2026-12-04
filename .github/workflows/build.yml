@@ -96,26 +96,26 @@ jobs:
       - name: Version, brand strings and intro logo
         run: |
           NAME="materialgram"
-          VER="1.0.3"
+          VER="1.0.5"
           ICON="icon.png"
           RES="TMessagesProj/src/main/res"
 
-          # 1. Версия 1.0.3
+          # 1. Версия
           find . -name gradle.properties -not -path '*/build/*' | while read f; do
             sed -i -E "s/^APP_VERSION_NAME[ ]*=.*/APP_VERSION_NAME=${VER}/" "$f"
           done
           grep -rn "^APP_VERSION" --include=gradle.properties . || true
 
           # 2. Название "Telegram" -> "materialgram"
-          # 2a. Прямо в местах вызова: заголовок экрана приветствия и заголовок списка чатов
+          # 2a. Прямо в местах вызова
           I=$(find . -name IntroActivity.java -not -path '*/build/*' | head -n 1)
           D=$(find . -name DialogsActivity.java -not -path '*/build/*' | head -n 1)
           sed -i -E "s/new SpannableStringBuilder\((LocaleController\.)?getString\(R\.string\.Page1Title\)\)/new SpannableStringBuilder(\"${NAME}\")/" "$I"
           sed -i -E "s/new SpannableStringBuilder\((LocaleController\.)?getString\(R\.string\.AppName\)\)/new SpannableStringBuilder(\"${NAME}\")/" "$D"
           grep -n "SpannableStringBuilder(\"${NAME}\")" "$I" "$D" || echo "::warning::title call sites not patched"
 
-          # 2b. Во всех остальных местах: LocaleController возвращает название форка
-          NAME="$NAME" python3 - <<'PY'
+          # 2b. LocaleController возвращает название форка
+          cat > /tmp/loc_patch.py <<'PY'
           import re, glob, os
           name = os.environ["NAME"]
           keys = ["AppName", "AppNameBeta", "Page1Title"]
@@ -132,27 +132,254 @@ jobs:
               if n1 + n2 == 0:
                   print("::warning::LocaleController not patched")
           PY
+          NAME="$NAME" python3 /tmp/loc_patch.py
 
-          # 3. Экран приветствия: вместо синего круга с самолётиком рисуем иконку.
-          # Круг в нативном коде (IntroRenderer.c) берёт текстуру самолётика, а сам самолётик не рисуется.
+          # 2c. Страховка на уровне вывода: заголовок ActionBar и заголовок экрана приветствия
+          cat > /tmp/java_patch.py <<'PY'
+          import re, glob, os
+
+          def find(name):
+              return [f for f in glob.glob("**/" + name, recursive=True) if "/build/" not in f]
+
+          # --- Brand.java: подмена "Telegram" -> "materialgram" в заголовках
+          msg = [f for f in find("LocaleController.java")]
+          base = os.path.dirname(msg[0]) if msg else "TMessagesProj/src/main/java/org/telegram/messenger"
+          brand = os.path.join(base, "Brand.java")
+          open(brand, "w", encoding="utf-8").write('''package org.telegram.messenger;
+
+          public class Brand {
+              public static final String NAME = "materialgram";
+
+              public static CharSequence fix(CharSequence s) {
+                  if (s == null) {
+                      return null;
+                  }
+                  if (!"Telegram".equals(s.toString().trim())) {
+                      return s;
+                  }
+                  android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(s);
+                  b.replace(0, b.length(), NAME);
+                  return b;
+              }
+          }
+          ''')
+          print("wrote", brand)
+
+          # --- ActionBar.setTitle(CharSequence, ...): оборачиваем все перегрузки
+          pat = re.compile(r'(?P<vis>(?:public|protected|private)\s+)?(?P<ret>\w+)\s+setTitle\s*\(\s*(?P<fin>final\s+)?CharSequence\s+(?P<name>\w+)\s*(?P<rest>(?:,[^()]*)?)\)\s*\{')
+          def wrap(m):
+              vis = m.group("vis") or ""
+              ret = m.group("ret")
+              name = m.group("name")
+              rest = m.group("rest") or ""
+              extra = [p.strip().split()[-1] for p in rest.split(",") if p.strip()]
+              args = ", ".join(["org.telegram.messenger.Brand.fix(%s)" % name] + extra)
+              call = "setTitle__brand(%s);" % args
+              if ret != "void":
+                  call = "return " + call
+              fin = m.group("fin") or ""
+              head = "%s%s setTitle(%sCharSequence %s%s) {\n        %s\n    }\n\n    " % (vis, ret, fin, name, rest, call)
+              head += "%s%s setTitle__brand(%sCharSequence %s%s) {" % (vis, ret, fin, name, rest)
+              return head
+          for f in find("ActionBar.java"):
+              if not f.endswith("/ui/ActionBar/ActionBar.java"):
+                  continue
+              src = open(f, encoding="utf-8").read()
+              new, n = pat.subn(wrap, src)
+              open(f, "w", encoding="utf-8").write(new)
+              print(f, "setTitle overloads wrapped:", n)
+              if n == 0:
+                  print("::warning::ActionBar.setTitle not wrapped")
+
+          # --- Заголовок первой страницы экрана приветствия
+          for f in find("IntroActivity.java"):
+              src = open(f, encoding="utf-8").read()
+              new, n = re.subn(r'headerTextView\.setText\(titles\[position\]\)',
+                               'headerTextView.setText(org.telegram.messenger.Brand.fix(titles[position]))', src)
+              open(f, "w", encoding="utf-8").write(new)
+              print(f, "intro header patched:", n)
+              if n == 0:
+                  print("::warning::IntroActivity header not patched")
+          PY
+          python3 /tmp/java_patch.py
+
+          # 3. Круг на экране приветствия рисуется нативным кодом из текстуры самолётика.
+          # Рисуем её вместо круга, а самолётик отдельно не рисуем.
           C=$(find . -name IntroRenderer.c -not -path '*/build/*' | head -n 1)
           sed -i 's/create_textured_rectangle(CSizeMake(150, 150), telegram_sphere_texture)/create_textured_rectangle(CSizeMake(150, 150), telegram_plane_texture)/' "$C"
           sed -i 's/^\([[:space:]]*\)draw_textured_shape(&telegram_plane,/\1if (0) draw_textured_shape(\&telegram_plane,/' "$C"
           grep -n "telegram_plane_texture)\|if (0) draw_textured_shape" "$C" || echo "::warning::IntroRenderer.c not patched"
-          # сама картинка: иконка 512x512 со скруглёнными углами во всех плотностях
-          find . -path '*/res/drawable*' -name 'intro_tg_plane*' -not -path '*/build/*' | while read f; do
-            convert "$ICON" -resize 512x512! -alpha set \( -size 512x512 xc:none -fill white -draw "roundrectangle 0,0,511,511,112,112" \) -compose DstIn -composite -define webp:lossless=true "$f" < /dev/null
-            echo "replaced $f"
-          done
 
-          # 4. Заставка при запуске (Android 12+): tg_splash_320
-          find . -path '*/res/*' -name 'tg_splash_320.*' -not -path '*/build/*' | while read f; do
-            echo "removing $f"
-            rm -f "$f"
-          done
-          mkdir -p "$RES/drawable-nodpi"
-          convert "$ICON" -resize 560x560 -background none -gravity center -extent 960x960 "$RES/drawable-nodpi/tg_splash_320.png" < /dev/null
-          echo "created $RES/drawable-nodpi/tg_splash_320.png"
+          # 4. Картинки: цветок с самолётиком без фона (экран приветствия) и вращающийся цветок (заставка)
+          python3 -m pip install --quiet --break-system-packages opencv-python-headless numpy || true
+          cat > /tmp/brand_icon.py <<'PY'
+          import os, sys, math
+          import numpy as np
+          import cv2
+          from xml.dom import minidom
+
+          ICON = os.environ.get("ICON", "icon.png")
+          RES = os.environ.get("RES", "TMessagesProj/src/main/res")
+          OUT = os.environ.get("OUT", "/tmp")
+
+          img = cv2.imread(ICON, cv2.IMREAD_UNCHANGED)
+          if img is None:
+              raise SystemExit("cannot read " + ICON)
+          if img.ndim == 2:
+              img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+          elif img.shape[2] == 3:
+              img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+          a = img[:, :, 3:4].astype(np.float32) / 255.0
+          bgr = (img[:, :, :3].astype(np.float32) * a).astype(np.uint8)  # прозрачное считаем тёмным
+          gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+          thr, _ = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+          S = 4
+          big = cv2.resize(gray, None, fx=S, fy=S, interpolation=cv2.INTER_CUBIC)
+          big = cv2.GaussianBlur(big, (0, 0), 1.2)
+          light = (big > thr).astype(np.uint8) * 255
+
+          cnts, hier = cv2.findContours(light, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+          hier = hier[0]
+          outer_i = max((i for i in range(len(cnts)) if hier[i][3] == -1), key=lambda i: cv2.contourArea(cnts[i]))
+          outer = cnts[outer_i]
+          holes = [cnts[i] for i in range(len(cnts))
+                   if hier[i][3] == outer_i and cv2.contourArea(cnts[i]) > 300]
+          print("outer area", cv2.contourArea(outer), "holes", len(holes))
+
+          x, y, w, h = cv2.boundingRect(outer)
+          cx, cy, d = x + w / 2.0, y + h / 2.0, float(max(w, h))
+
+          # цвета: бежевый (цветок) и тёмный (самолётик)
+          small_light = gray > thr
+          beige = np.median(bgr[small_light], axis=0)
+          hole_mask = np.zeros(light.shape, np.uint8)
+          cv2.fillPoly(hole_mask, holes, 255)
+          hole_small = cv2.resize(hole_mask, (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_AREA) > 200
+          dark = np.median(bgr[hole_small], axis=0) if hole_small.any() else np.array([22, 26, 28])
+          beige_hex = "#%02X%02X%02X" % (int(beige[2]), int(beige[1]), int(beige[0]))
+          print("beige", beige_hex, "dark", dark)
+
+          def simplify(c, eps=1.0):
+              return cv2.approxPolyDP(c, eps, True).reshape(-1, 2).astype(np.float64)
+
+          outer_p = simplify(outer)
+          holes_p = [simplify(hc) for hc in holes]
+
+          # ---------- 1. Текстура для экрана приветствия: цветок + самолётик, без фона ----------
+          N = 2048
+          fill = 0.92
+          def to_canvas(pts):
+              return np.round((pts - [cx, cy]) / d * (N * fill) + N / 2.0).astype(np.int32)
+
+          alpha = np.zeros((N, N), np.uint8)
+          cv2.fillPoly(alpha, [to_canvas(outer_p)], 255)
+          color = np.zeros((N, N, 3), np.uint8)
+          color[:] = beige.astype(np.uint8)
+          for hp in holes_p:
+              cv2.fillPoly(color, [to_canvas(hp)], tuple(int(v) for v in dark))
+          alpha_s = cv2.resize(alpha, (512, 512), interpolation=cv2.INTER_AREA)
+          color_s = cv2.resize(color, (512, 512), interpolation=cv2.INTER_AREA)
+          cv2.imwrite(os.path.join(OUT, "intro_flower.png"), np.dstack([color_s, alpha_s]))
+          print("wrote intro_flower.png")
+
+          # ---------- 2. Заставка: вращающийся цветок (animated-vector), запасной вариант - PNG ----------
+          VP = 432.0
+          FD = 270.0  # диаметр цветка внутри 432, чтобы влезть в круг заставки
+          def to_vp(pts):
+              return (pts - [cx, cy]) / d * FD + VP / 2.0
+
+          def path_data(poly):
+              p = to_vp(poly)
+              s = "M%.2f,%.2f" % tuple(p[0])
+              for q in p[1:]:
+                  s += "L%.2f,%.2f" % tuple(q)
+              return s + "Z"
+
+          pd = path_data(outer_p) + "".join(path_data(hp) for hp in holes_p)
+
+          vector = f'''<?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="288dp"
+              android:height="288dp"
+              android:viewportWidth="432"
+              android:viewportHeight="432">
+              <group android:name="spin" android:pivotX="216" android:pivotY="216">
+                  <path android:fillColor="{beige_hex}" android:fillType="evenOdd" android:pathData="{pd}"/>
+              </group>
+          </vector>
+          '''
+          avd = '''<?xml version="1.0" encoding="utf-8"?>
+          <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:drawable="@drawable/tg_splash_flower">
+              <target android:name="spin" android:animation="@animator/tg_splash_spin"/>
+          </animated-vector>
+          '''
+          anim = '''<?xml version="1.0" encoding="utf-8"?>
+          <objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+              android:propertyName="rotation"
+              android:valueFrom="0"
+              android:valueTo="360"
+              android:valueType="floatType"
+              android:duration="1000"
+              android:interpolator="@android:interpolator/accelerate_decelerate"/>
+          '''
+          ok = True
+          try:
+              for t in (vector, avd, anim):
+                  minidom.parseString(t.encode("utf-8"))
+          except Exception as e:
+              ok = False
+              print("::warning::vector xml invalid:", e)
+
+          for dname in ("drawable", "drawable-nodpi", "drawable-v24", "drawable-v31", "drawable-night"):
+              for f in ("tg_splash_320.xml", "tg_splash_320.png", "tg_splash_320.webp"):
+                  p = os.path.join(RES, dname, f)
+                  if os.path.exists(p):
+                      os.remove(p)
+                      print("removed", p)
+
+          if ok:
+              os.makedirs(os.path.join(RES, "drawable"), exist_ok=True)
+              os.makedirs(os.path.join(RES, "animator"), exist_ok=True)
+              open(os.path.join(RES, "drawable", "tg_splash_flower.xml"), "w").write(vector)
+              open(os.path.join(RES, "drawable", "tg_splash_320.xml"), "w").write(avd)
+              open(os.path.join(RES, "animator", "tg_splash_spin.xml"), "w").write(anim)
+              print("wrote animated splash, path length", len(pd))
+          else:
+              P = 960
+              al = np.zeros((P * 2, P * 2), np.uint8)
+              def to_png(pts):
+                  return np.round((pts - [cx, cy]) / d * (P * 2 * FD / VP) + P).astype(np.int32)
+              cv2.fillPoly(al, [to_png(outer_p)], 255)
+              cv2.fillPoly(al, [to_png(hp) for hp in holes_p], 0)
+              al = cv2.resize(al, (P, P), interpolation=cv2.INTER_AREA)
+              col = np.zeros((P, P, 3), np.uint8); col[:] = beige.astype(np.uint8)
+              os.makedirs(os.path.join(RES, "drawable-nodpi"), exist_ok=True)
+              cv2.imwrite(os.path.join(RES, "drawable-nodpi", "tg_splash_320.png"), np.dstack([col, al]))
+              print("wrote static splash png")
+
+          # предпросмотр
+          prev = np.zeros((432, 432, 3), np.uint8); prev[:] = (50, 39, 31)
+          cv2.fillPoly(prev, [np.round(to_vp(outer_p)).astype(np.int32)], tuple(int(v) for v in beige))
+          cv2.fillPoly(prev, [np.round(to_vp(hp)).astype(np.int32) for hp in holes_p], (50, 39, 31))
+          cv2.imwrite(os.path.join(OUT, "splash_preview.png"), prev)
+          PY
+          if ICON="$ICON" RES="$RES" OUT=/tmp python3 /tmp/brand_icon.py; then
+            find . -path '*/res/drawable*' -name 'intro_tg_plane*' -not -path '*/build/*' | while read f; do
+              convert /tmp/intro_flower.png -define webp:lossless=true "$f" < /dev/null
+              echo "replaced $f"
+            done
+          else
+            echo "::warning::tracing failed, using simple icon"
+            find . -path '*/res/drawable*' -name 'intro_tg_plane*' -not -path '*/build/*' | while read f; do
+              convert "$ICON" -resize 512x512! -alpha set \( -size 512x512 xc:none -fill white -draw "roundrectangle 0,0,511,511,112,112" \) -compose DstIn -composite -define webp:lossless=true "$f" < /dev/null
+              echo "replaced $f"
+            done
+            find . -path '*/res/*' -name 'tg_splash_320.*' -not -path '*/build/*' -delete
+            mkdir -p "$RES/drawable-nodpi"
+            convert "$ICON" -resize 560x560 -background none -gravity center -extent 960x960 "$RES/drawable-nodpi/tg_splash_320.png" < /dev/null
+          fi
 
       - name: Leave only arm64-v8a (faster native build)
         run: |
@@ -169,11 +396,20 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ccache --set-config=max_size=2G
-          ./gradlew :TMessagesProj_App:assembleAfatDebug --build-cache --parallel -x lint -Pandroid.injected.testOnly=false
+          ccache --set-config=max_size=5G
+          ccache -z
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --build-cache --parallel -x lint -Pandroid.injected.build.abi=arm64-v8a -Pandroid.injected.testOnly=false
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: /home/runner/.ccache
+          CCACHE_COMPILERCHECK: string:ndk-27.2.12479018
+          CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+
+      - name: ccache stats
+        if: always()
+        run: ccache -s
+        env:
           CCACHE_DIR: /home/runner/.ccache
 
       - name: Save ccache
@@ -196,6 +432,17 @@ jobs:
           for a in $(find . -name '*.apk' -not -path './.git/*'); do
             echo "== $a"
             $AAPT2 dump xmltree "$a" --file AndroidManifest.xml | grep -i testOnly || echo "no testOnly"
+          done
+
+      - name: Verify brand strings in APK
+        if: always()
+        run: |
+          for a in $(find . -name '*.apk' -not -path './.git/*' | head -n 3); do
+            echo "== $a"
+            rm -rf /tmp/apkx && mkdir -p /tmp/apkx
+            unzip -q -o "$a" 'classes*.dex' -d /tmp/apkx || continue
+            echo "literal materialgram in dex: $(strings -n 8 /tmp/apkx/classes*.dex | grep -c '^materialgram$')"
+            echo "Brand class in dex: $(strings -n 8 /tmp/apkx/classes*.dex | grep -c 'org/telegram/messenger/Brand')"
           done
 
       - uses: actions/upload-artifact@v4
