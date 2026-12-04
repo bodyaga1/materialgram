@@ -1788,6 +1788,7 @@ JNIEXPORT void Java_org_telegram_messenger_Intro_onDrawFrame(JNIEnv *env, jclass
 
         telegram_sphere.params.alpha = alpha;
         telegram_sphere.params.scale = xyzMake(scale, scale, 1);
+        telegram_sphere.params.rotation = time * 45.0f; /* only the cookie spins, not the plane */
 
         telegram_plane.params.alpha = 1;
 
@@ -2168,6 +2169,7 @@ JNIEXPORT void Java_org_telegram_messenger_Intro_onDrawFrame(JNIEnv *env, jclass
             scale = 1;
 
             telegram_sphere.params.scale = xyzMake(scale, scale, 1);
+        telegram_sphere.params.rotation = time * 45.0f; /* only the cookie spins, not the plane */
             draw_textured_shape(&telegram_sphere, main_matrix, NORMAL);
 
             float tt = MINf(0, (float) (-M_PI * 125.0f / 180.0f + time * M_PI * 2 * 1.5f));

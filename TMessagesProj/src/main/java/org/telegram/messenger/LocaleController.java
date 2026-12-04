@@ -1474,7 +1474,17 @@ public class LocaleController {
         if (value == null) {
             return "LOC_ERR:" + key;
         }
-        return value;
+        return rebrand(value);
+    }
+
+    // language packs come from the server and still say "Telegram": show the fork name everywhere
+    private static final java.util.regex.Pattern BRAND_PATTERN = java.util.regex.Pattern.compile("(?<![/.@\\w])Telegram(?!\\w)");
+
+    private static String rebrand(String value) {
+        if (value.indexOf("Telegram") < 0) {
+            return value;
+        }
+        return BRAND_PATTERN.matcher(value).replaceAll("materialgram");
     }
 
     public static String getServerString(String key) {
