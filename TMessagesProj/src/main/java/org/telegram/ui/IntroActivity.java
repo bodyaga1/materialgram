@@ -97,15 +97,19 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private final static int COOKIE_COLOR = 0xFFCDC0AE, COOKIE_PLANE_COLOR = 0xFF1F1C17;
     private final static int COOKIE_LOBES = 8;
 
-    // scalloped "cookie": a central disc plus COOKIE_LOBES circles, fills the whole size x size bitmap (no ring, no backdrop)
+    // dark disc filling the whole size x size bitmap, with the scalloped "cookie" (central disc + COOKIE_LOBES circles) inside it.
+    // the plane is a separate texture drawn on top, so when the sphere spins only the cookie lobes visibly move.
     private static Bitmap createCookieBitmap(int size) {
         Bitmap bm = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bm);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(COOKIE_COLOR);
         float r = size / 2f;
-        float lobeR = r * 0.32f, lobeDist = r - lobeR;
-        c.drawCircle(r, r, r * 0.74f, paint);
+        paint.setColor(COOKIE_PLANE_COLOR);
+        c.drawCircle(r, r, r, paint);
+        paint.setColor(COOKIE_COLOR);
+        float cr = r * 0.81f;
+        float lobeR = cr * 0.32f, lobeDist = cr - lobeR;
+        c.drawCircle(r, r, cr * 0.74f, paint);
         for (int i = 0; i < COOKIE_LOBES; i++) {
             double a = Math.PI * 2 * i / COOKIE_LOBES;
             c.drawCircle(r + (float) Math.cos(a) * lobeDist, r + (float) Math.sin(a) * lobeDist, lobeR, paint);
