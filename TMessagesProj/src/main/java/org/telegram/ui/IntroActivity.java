@@ -97,25 +97,74 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private final static int COOKIE_COLOR = 0xFFCDC0AE, COOKIE_PLANE_COLOR = 0xFF1F1C17;
     private final static int COOKIE_LOBES = 8;
 
-    // dark disc filling the whole size x size bitmap, with the scalloped "cookie" (central disc + COOKIE_LOBES circles) inside it.
-    // the plane is a separate texture drawn on top, so when the sphere spins only the cookie lobes visibly move.
-    private static Bitmap createCookieBitmap(int size) {
-        Bitmap bm = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bm);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float r = size / 2f;
-        paint.setColor(COOKIE_PLANE_COLOR);
-        c.drawCircle(r, r, r, paint);
-        paint.setColor(COOKIE_COLOR);
-        float cr = r * 0.81f;
-        float lobeR = cr * 0.32f, lobeDist = cr - lobeR;
-        c.drawCircle(r, r, cr * 0.74f, paint);
-        for (int i = 0; i < COOKIE_LOBES; i++) {
-            double a = Math.PI * 2 * i / COOKIE_LOBES;
-            c.drawCircle(r + (float) Math.cos(a) * lobeDist, r + (float) Math.sin(a) * lobeDist, lobeR, paint);
+    // The logo is drawn by this view above the GL texture view: dark disc, cookie (only the cookie spins) and a static plane.
+    // The native renderer gets empty textures for the sphere and the plane, so it no longer draws a spinning logo itself.
+    private static class CookieLogoView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Drawable plane;
+        private float cookieRotation;
+        private ValueAnimator spinAnimator;
+
+        CookieLogoView(Context context) {
+            super(context);
+            plane = context.getResources().getDrawable(R.drawable.intro_tg_plane).mutate();
+            plane.setColorFilter(new PorterDuffColorFilter(COOKIE_PLANE_COLOR, PorterDuff.Mode.SRC_IN));
         }
-        return bm;
+
+        void startSpin() {
+            if (spinAnimator != null) {
+                spinAnimator.cancel();
+            }
+            spinAnimator = ValueAnimator.ofFloat(0f, 360f);
+            spinAnimator.setStartDelay(200);
+            spinAnimator.setDuration(1200);
+            spinAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator(2f));
+            spinAnimator.addUpdateListener(a -> {
+                cookieRotation = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            spinAnimator.start();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (spinAnimator != null) {
+                spinAnimator.cancel();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float size = Math.min(getWidth(), getHeight());
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float r = size / 2f;
+
+            paint.setColor(COOKIE_PLANE_COLOR);
+            canvas.drawCircle(cx, cy, r, paint);
+
+            float cr = r * 0.81f;
+            float lobeR = cr * 0.32f, lobeDist = cr - lobeR;
+            paint.setColor(COOKIE_COLOR);
+            canvas.save();
+            canvas.rotate(cookieRotation, cx, cy);
+            canvas.drawCircle(cx, cy, cr * 0.74f, paint);
+            for (int i = 0; i < COOKIE_LOBES; i++) {
+                double a = Math.PI * 2 * i / COOKIE_LOBES;
+                canvas.drawCircle(cx + (float) Math.cos(a) * lobeDist, cy + (float) Math.sin(a) * lobeDist, lobeR, paint);
+            }
+            canvas.restore();
+
+            int pw = plane.getIntrinsicWidth(), ph = plane.getIntrinsicHeight();
+            if (pw > 0 && ph > 0) {
+                float w = size * 0.43f, h = w * ph / pw;
+                plane.setBounds((int) (cx - w / 2), (int) (cy - h / 2), (int) (cx + w / 2), (int) (cy + h / 2));
+                plane.draw(canvas);
+            }
+        }
     }
+
+    private CookieLogoView cookieLogoView;
 
     private final Object pagerHeaderTag = new Object(),
             pagerMessageTag = new Object();
@@ -311,6 +360,10 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             }
         });
 
+        cookieLogoView = new CookieLogoView(context);
+        frameLayout2.addView(cookieLogoView, LayoutHelper.createFrame(ICON_HEIGHT_DP, ICON_HEIGHT_DP, Gravity.CENTER));
+        cookieLogoView.startSpin();
+
         viewPager = new ViewPager(context);
         viewPager.setAdapter(new IntroAdapter());
         viewPager.setPageMargin(0);
@@ -320,6 +373,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             @Override
             public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
                 bottomPages.setPageOffset(position, positionOffset);
+
+                if (cookieLogoView != null) {
+                    float f = Math.max(0f, Math.min(1f, position + positionOffset));
+                    cookieLogoView.setAlpha(1f - f);
+                    cookieLogoView.setScaleX(1f - 0.25f * f);
+                    cookieLogoView.setScaleY(1f - 0.25f * f);
+                }
 
                 float width = viewPager.getMeasuredWidth();
                 if (width == 0) {
@@ -802,8 +862,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             loadTexture(R.drawable.intro_powerful_star, 18);
             loadTexture(R.drawable.intro_private_door, 19);
             loadTexture(R.drawable.intro_private_screw, 20);
-            loadTexture(R.drawable.intro_tg_plane, 21, COOKIE_PLANE_COLOR, false);
-            loadTexture(v -> createCookieBitmap(dp(ICON_HEIGHT_DP)), 22);
+            loadTexture(v -> Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), 21);
+            loadTexture(v -> Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), 22);
             loadTexture(telegramMaskProvider, 23);
 
             updateTelegramTextures();
