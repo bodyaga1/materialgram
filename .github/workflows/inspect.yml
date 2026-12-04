@@ -1,0 +1,46 @@
+name: Inspect
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect info
+        run: |
+          OUT=inspect.txt
+          J=$(find . -name IntroActivity.java -not -path '*/build/*' | head -n 1)
+          D=$(find . -name DialogsActivity.java -not -path '*/build/*' | head -n 1)
+          L=$(find . -name LocaleController.java -not -path '*/build/*' | head -n 1)
+          {
+            echo "##### IntroActivity: $J"
+            grep -n -i -E "Page1Title|titles\b|setTelegramTextures|loadTexture|GLSurfaceView|EGL|intro_tg|BuildVars" "$J" | head -n 60
+            echo
+            echo "##### DialogsActivity: $D (AppName)"
+            grep -n -E "AppName|setTitle\(" "$D" | head -n 40
+            echo
+            echo "##### LocaleController: $L (signatures)"
+            grep -n -E "String (getString|getStringInternal|getServerString)\(|localeValues\.get|USE_CLOUD_STRINGS" "$L" | head -n 40
+            echo
+            echo "##### Launch theme and splash"
+            grep -rn -E "Theme\.TMessages\.Start|windowSplashScreen" --include=*.xml TMessagesProj*/src TMessagesProj*/config 2>/dev/null | head -n 40
+            echo
+            echo "##### Splash/launch/logo drawables"
+            find . -path '*/res/*' \( -iname '*splash*' -o -iname '*launch*' -o -iname '*logo*' \) -not -path '*/build/*' | head -n 60
+            echo
+            echo "##### Native intro (sphere/plane)"
+            grep -rn -i -E "telegram_sphere|telegram_plane|sphere" TMessagesProj/jni/intro 2>/dev/null | head -n 40
+            echo
+            echo "##### Intro drawables (names only)"
+            find . -path '*/res/drawable-xxhdpi/*' -iname 'intro*' -not -path '*/build/*' | sed 's#.*/##' | sort
+          } > $OUT 2>&1
+          wc -l $OUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inspect
+          path: inspect.txt
