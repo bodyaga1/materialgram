@@ -93,6 +93,59 @@ jobs:
           grep -rn "AppName" --include=DialogsActivity.java . | head -n 5 || true
           grep -rn "applicationId" --include=build.gradle . | head -n 10 || true
 
+      - name: Version, brand strings and intro logo
+        run: |
+          NAME="materialgram"
+          VER="1.0.3"
+          ICON="icon.png"
+
+          # 1. Версия 1.0.3
+          find . -name gradle.properties -not -path '*/build/*' | while read f; do
+            sed -i -E "s/^APP_VERSION_NAME[ ]*=.*/APP_VERSION_NAME=${VER}/" "$f"
+          done
+          BV=$(find . -name BuildVars.java -not -path '*/build/*' | head -n 1)
+          sed -i -E "s/(BUILD_VERSION_STRING[ ]*=[ ]*)\"[^\"]*\"/\1\"${VER}\"/" "$BV"
+          grep -rn "^APP_VERSION" --include=gradle.properties . || true
+          grep -n "BUILD_VERSION_STRING" "$BV" || true
+
+          # 2. Слово "Telegram" в заголовке и на экране приветствия.
+          # Русский и другие языки приходят с сервера (langpack) и перекрывают strings.xml,
+          # поэтому правим LocaleController: эти ключи всегда возвращают название форка.
+          NAME="$NAME" python3 - <<'PY'
+          import re, glob, os
+          name = os.environ["NAME"]
+          keys = ["AppName", "AppNameBeta", "Page1Title"]
+          cond = " || ".join('"%s".equals(key)' % k for k in keys)
+          files = [f for f in glob.glob("**/LocaleController.java", recursive=True) if "/build/" not in f]
+          pat = re.compile(r'((?:public |private |protected )?(?:static )?String\s+(?:getString|getStringInternal)\s*\(\s*(?:final\s+)?String\s+key\b[^)]*\)\s*\{)')
+          total = 0
+          for f in files:
+              src = open(f, encoding="utf-8").read()
+              new, n = pat.subn(lambda m: m.group(1) + '\n        if (%s) return "%s";' % (cond, name), src)
+              if n:
+                  open(f, "w", encoding="utf-8").write(new)
+              print(f, "patched methods:", n)
+              total += n
+          if total == 0:
+              print("::warning::LocaleController not patched, check method names")
+          PY
+
+          # 3. Логотип на экране приветствия: иконка materialgram вместо синего круга с самолётиком
+          FOUND=0
+          find . -path '*/res/drawable*' \( -name 'intro_tg_sphere*' -o -name 'intro_tg_plane*' \) -not -path '*/build/*' | while read f; do
+            W=$(identify -format '%w' "$f") || continue
+            H=$(identify -format '%h' "$f") || continue
+            case "$f" in
+              *intro_tg_sphere*)
+                convert "$ICON" -resize "${W}x${H}!" -alpha set \( -size ${W}x${H} xc:none -fill white -draw "roundrectangle 0,0,$((W-1)),$((H-1)),$((W*22/100)),$((H*22/100))" \) -compose DstIn -composite "$f" ;;
+              *intro_tg_plane*)
+                convert -size ${W}x${H} xc:none "$f" ;;
+            esac
+            echo "replaced $f (${W}x${H})"
+          done
+          echo "--- intro drawables in project:"
+          find . -path '*/res/*' -name 'intro*' -not -path '*/build/*' | head -n 40 || true
+
       - name: Leave only arm64-v8a (faster native build)
         run: |
           find . -name build.gradle -not -path '*/build/*' | while read f; do
