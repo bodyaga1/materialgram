@@ -96,7 +96,7 @@ jobs:
       - name: Version, brand strings and intro logo
         run: |
           NAME="materialgram"
-          VER="1.0.5"
+          VER="1.1.0"
           ICON="icon.png"
           RES="TMessagesProj/src/main/res"
 
