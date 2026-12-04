@@ -49,7 +49,7 @@
                 <objectAnimator
                     android:propertyName="pathData"
                     android:startOffset="0"
-                    android:duration="300"
+                    android:duration="250"
                     android:valueFrom="M 110.00 160.00 a 50.00 50.00 0 1 0 100.00 0 a 50.00 50.00 0 1 0 -100.00 0 Z"
                     android:valueTo="M 60.00 160.00 a 100.00 100.00 0 1 0 200.00 0 a 100.00 100.00 0 1 0 -200.00 0 Z"
                     android:valueType="pathType"
@@ -69,8 +69,8 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="fillAlpha"
-                android:startOffset="100"
-                android:duration="150"
+                android:startOffset="0"
+                android:duration="100"
                 android:valueFrom="0"
                 android:valueTo="1"
                 android:valueType="floatType"
@@ -81,8 +81,8 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="rotation"
-                android:startOffset="100"
-                android:duration="800"
+                android:startOffset="0"
+                android:duration="450"
                 android:valueFrom="0"
                 android:valueTo="90"
                 android:valueType="floatType"
@@ -93,8 +93,8 @@
         <aapt:attr name="android:animation">
             <objectAnimator
                 android:propertyName="fillAlpha"
-                android:startOffset="100"
-                android:duration="150"
+                android:startOffset="0"
+                android:duration="100"
                 android:valueFrom="0"
                 android:valueTo="1"
                 android:valueType="floatType"
