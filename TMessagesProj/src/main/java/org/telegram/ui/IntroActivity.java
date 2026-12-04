@@ -23,6 +23,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
@@ -101,14 +103,14 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     // The native renderer gets empty textures for the sphere and the plane, so it no longer draws a spinning logo itself.
     private static class CookieLogoView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Drawable plane;
+        private final Path planePath = createPlanePath();
+        private final RectF planeBounds = new RectF();
         private float cookieRotation;
         private ValueAnimator spinAnimator;
 
         CookieLogoView(Context context) {
             super(context);
-            plane = context.getResources().getDrawable(R.drawable.intro_tg_plane).mutate();
-            plane.setColorFilter(new PorterDuffColorFilter(COOKIE_PLANE_COLOR, PorterDuff.Mode.SRC_IN));
+            planePath.computeBounds(planeBounds, true);
         }
 
         void startSpin() {
@@ -116,14 +118,40 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 spinAnimator.cancel();
             }
             spinAnimator = ValueAnimator.ofFloat(0f, 360f);
-            spinAnimator.setStartDelay(200);
-            spinAnimator.setDuration(1200);
-            spinAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator(2f));
+            spinAnimator.setDuration(12000);
+            spinAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            spinAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
             spinAnimator.addUpdateListener(a -> {
                 cookieRotation = (float) a.getAnimatedValue();
                 invalidate();
             });
             spinAnimator.start();
+        }
+
+        // Telegram paper plane (static, never rotates)
+        private static Path createPlanePath() {
+            Path p = new Path();
+            p.moveTo(105.266f, 158.944f);
+            p.cubicTo(134.418f, 146.243f, 153.857f, 137.87f, 163.583f, 133.824f);
+            p.cubicTo(191.355f, 122.273f, 197.125f, 120.267f, 200.886f, 120.199f);
+            p.cubicTo(201.714f, 120.186f, 203.563f, 120.391f, 204.761f, 121.363f);
+            p.cubicTo(205.773f, 122.184f, 206.051f, 123.293f, 206.185f, 124.071f);
+            p.cubicTo(206.318f, 124.85f, 206.484f, 126.623f, 206.352f, 128.008f);
+            p.cubicTo(204.847f, 143.82f, 198.335f, 182.193f, 195.022f, 199.903f);
+            p.cubicTo(193.62f, 207.397f, 190.86f, 209.91f, 188.188f, 210.155f);
+            p.cubicTo(182.381f, 210.69f, 177.971f, 206.318f, 172.347f, 202.631f);
+            p.cubicTo(163.545f, 196.861f, 158.573f, 193.27f, 150.03f, 187.64f);
+            p.cubicTo(140.157f, 181.134f, 146.557f, 177.558f, 152.184f, 171.714f);
+            p.cubicTo(153.656f, 170.184f, 179.243f, 146.911f, 179.738f, 144.8f);
+            p.cubicTo(179.8f, 144.536f, 179.858f, 143.552f, 179.273f, 143.032f);
+            p.cubicTo(178.688f, 142.512f, 177.825f, 142.69f, 177.202f, 142.831f);
+            p.cubicTo(176.32f, 143.032f, 162.26f, 152.325f, 135.022f, 170.711f);
+            p.cubicTo(131.031f, 173.452f, 127.416f, 174.787f, 124.177f, 174.717f);
+            p.cubicTo(120.607f, 174.64f, 113.739f, 172.698f, 108.633f, 171.038f);
+            p.cubicTo(102.37f, 169.003f, 97.393f, 167.927f, 97.826f, 164.469f);
+            p.cubicTo(98.052f, 162.669f, 100.532f, 160.827f, 105.266f, 158.944f);
+            p.close();
+            return p;
         }
 
         @Override
@@ -155,12 +183,14 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             }
             canvas.restore();
 
-            int pw = plane.getIntrinsicWidth(), ph = plane.getIntrinsicHeight();
-            if (pw > 0 && ph > 0) {
-                float w = size * 0.43f, h = w * ph / pw;
-                plane.setBounds((int) (cx - w / 2), (int) (cy - h / 2), (int) (cx + w / 2), (int) (cy + h / 2));
-                plane.draw(canvas);
-            }
+            float s = size * 0.43f / planeBounds.width();
+            paint.setColor(COOKIE_PLANE_COLOR);
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(s, s);
+            canvas.translate(-planeBounds.centerX(), -planeBounds.centerY());
+            canvas.drawPath(planePath, paint);
+            canvas.restore();
         }
     }
 
